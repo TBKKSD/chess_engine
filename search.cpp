@@ -14,6 +14,8 @@ static inline bool timeUp() {
     return ms >= searchTimeLimit;
 }
 
+U64 history[1024]; int historyCount = 0;
+
 int toTT(int score, int ply) {
     return score > MATE_SCORE - 1000 ? score + ply : score < -MATE_SCORE + 1000 ? score - ply : score;
 }
@@ -21,6 +23,8 @@ int toTT(int score, int ply) {
 int search(Position &pos, int  depth, int alpha, int beta, int ply) {
     if (stopSearch) return 0;
     if ((++nodeCount & 2047) == 0 && timeUp()) { stopSearch = true; return 0; }
+
+    if (ply > 0 && (pos.halfmoveClock >= 100 || isRepetition(pos))) return 0; // draw by 50-move rule or repetition
 
     int alphaOrig = alpha;
     Move ttMove = 0;
@@ -49,9 +53,11 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply) {
     Move bestMove = 0;
     for (int i = 0; i < list.count; i++) {
         Undo undo;
+        history[historyCount++] = pos.key;
         doMove(pos, list.moves[i],undo);
         int score = -search(pos, depth - 1, -beta, -alpha, ply + 1);
         undoMove(pos,list.moves[i],undo);
+        historyCount--;
 
         if (stopSearch) return 0;
         if (score >= beta)  {
@@ -132,9 +138,11 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
 
         for (int i = 0; i < list.count; ++i) {
             Undo undo;
+            history[historyCount++] = pos.key;
             doMove(pos, list.moves[i], undo);
             int score = -search(pos, depth - 1, -beta, -alpha, 1);
             undoMove(pos, list.moves[i],undo);
+            historyCount--;
             if (score > alpha) { alpha = score; iterBest = list.moves[i]; }
         }
         if (stopSearch) break;
@@ -142,4 +150,12 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
         ttStore(pos.key, depth, alpha, TT_EXACT, bestMove);
     }
     return bestMove;
+}
+
+bool isRepetition(const Position &pos) {
+    int stop = historyCount - pos.halfmoveClock;
+    for (int i = historyCount - 2; i >= stop; i -= 2) {
+        if (history[i] == pos.key) return true;
+    }
+    return false;
 }

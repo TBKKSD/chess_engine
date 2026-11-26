@@ -18,6 +18,10 @@ constexpr int MVV_LVA[6][6] = {
     {0,0,0,0,0,0}
 };
 
+extern U64 history[1024];
+extern int historyCount ;
+bool isRepetition(const Position &pos);
+
 int  search(Position &pos, int depth, int alpha, int beta, int ply);
 int  quiescence(Position &pos, int alpha, int beta);
 void orderMoves(const Position &pos, MoveList &list, Move ttMove = 0);

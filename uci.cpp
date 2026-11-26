@@ -52,12 +52,14 @@ void handlePosition(Position &pos, std::istringstream &ss) {
 
     if (token == "startpos") {
         parseFEN(pos, START_FEN);
+        historyCount = 0;
         ss >> token;
     } else if (token == "fen") {
         std::string fen, part;
         for (int i = 0; i < 6 && ss >> part && part != "moves"; ++i)
             fen += part + " ";
         parseFEN(pos, fen);
+        historyCount = 0;
         if (part == "moves") token = part;
         else ss >> token ;
     }
@@ -68,6 +70,7 @@ void handlePosition(Position &pos, std::istringstream &ss) {
             Move m = stringToMove(pos, moveStr);
             if (m) {
                 Undo undo;
+                history[historyCount++] = pos.key;
                 doMove(pos, m, undo);
             }
         }

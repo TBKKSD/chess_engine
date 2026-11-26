@@ -899,6 +899,23 @@ void testZobrist() {
     std::cout << "zobrist OK\n";
 }
 
+void testRepetition() {
+    Position pos;
+    std::istringstream a("startpos moves g1f3 g8f6 f3g1 f6g8");
+    handlePosition(pos, a);
+    assert(isRepetition(pos));                 // กลับมาตำแหน่งเริ่มต้น
+
+    std::istringstream b("startpos moves g1f3 g8f6 f3g1");
+    handlePosition(pos, b);
+    assert(!isRepetition(pos));                // ยังไม่ซ้ำ
+
+    std::istringstream c("startpos moves e2e4 g8f6 g1f3 f6g8 f3g1");
+    handlePosition(pos, c);
+    assert(!isRepetition(pos));                // e4 ทำให้ halfmoveClock เป็น 0 และตำแหน่งเริ่มต้นไม่มีเบี้ยที่ e4
+
+    std::cout << "repetition OK\n";
+}
+
 
 int main() {
     initZobrist();
@@ -914,6 +931,7 @@ int main() {
     testCaptureFlags();
     testMakeUnmake();
     testPerft();
+    testRepetition();
     testZobrist();
     testEvalSymmetry();
     testEvalMaterial();
