@@ -14,6 +14,34 @@ static inline bool timeUp() {
     return ms >= searchTimeLimit;
 }
 
+static std::string scoreToUci(int score) {
+    if (score > MATE_SCORE - 1000) return "mate " + std::to_string((MATE_SCORE - score + 1) / 2);
+    if (score < -MATE_SCORE + 1000) return "mate " + std::to_string(-(MATE_SCORE + score) / 2);
+    return "cp " + std::to_string(score);
+}
+
+static std::string getPV(Position pos, int maxLen) {
+    std::string pv;
+    for (int i = 0;i < maxLen; i++) {
+        TTEntry entry;
+        if (!ttProbe(pos.key, entry) || entry.bestMove == 0) break;
+        MoveList list;
+        genLegalMoves(pos, list);
+        bool legal = false;
+        for (int j = 0;j < list.count; j++) {
+            if (list.moves[j] == entry.bestMove) {
+                legal = true;
+                break;
+            }
+        }
+        if (!legal) break;
+        pv += moveToString(entry.bestMove) + " ";
+        Undo undo;
+        doMove(pos, entry.bestMove, undo);
+    }
+    return pv;
+}
+
 U64 history[1024]; int historyCount = 0;
 
 int toTT(int score, int ply) {
@@ -74,6 +102,7 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply) {
 }
 
 int quiescence(Position &pos, int alpha, int beta) {
+    ++nodeCount;
     if (stopSearch) return 0;
     int standPat = evaluate(pos);        // "ถ้าไม่ทำอะไรเลยได้เท่านี้"
     if (standPat >= beta) return beta;
@@ -134,6 +163,7 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
         int alpha = -INF, beta = INF;
         MoveList list;
         genLegalMoves(pos, list);
+        if (list.count == 0) break; // no legal moves, game over
         orderMoves(pos, list, bestMove);
 
         for (int i = 0; i < list.count; ++i) {
@@ -148,12 +178,22 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
         if (stopSearch) break;
         bestMove = iterBest;
         ttStore(pos.key, depth, alpha, TT_EXACT, bestMove);
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      Clock::now() - searchStart).count();
+        std::cout << "info depth " << depth
+                    << " | score " << scoreToUci(alpha)
+                    << " | nodes " << nodeCount
+                    << " | nps " << (ms > 0? nodeCount * 1000 / ms : nodeCount)
+                    << " | time " << ms
+                    << " | pv " << getPV(pos, 20)
+                    << std::endl;
     }
     return bestMove;
 }
 
 bool isRepetition(const Position &pos) {
     int stop = historyCount - pos.halfmoveClock;
+    if (stop < 0) stop = 0;
     for (int i = historyCount - 2; i >= stop; i -= 2) {
         if (history[i] == pos.key) return true;
     }

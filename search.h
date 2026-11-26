@@ -5,6 +5,9 @@
 #include "movegen.h"
 #include "eval.h"
 #include "tt.h"
+#include "perft.h"
+#include <iostream>
+
 
 constexpr int MATE_SCORE = 30000;
 constexpr int INF        = 31000;
