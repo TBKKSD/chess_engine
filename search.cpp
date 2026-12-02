@@ -181,11 +181,11 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       Clock::now() - searchStart).count();
         std::cout << "info depth " << depth
-                    << " | score " << scoreToUci(alpha)
-                    << " | nodes " << nodeCount
-                    << " | nps " << (ms > 0? nodeCount * 1000 / ms : nodeCount)
-                    << " | time " << ms
-                    << " | pv " << getPV(pos, 20)
+                    << " score " << scoreToUci(alpha)
+                    << " nodes " << nodeCount
+                    << " nps " << (ms > 0? nodeCount * 1000 / ms : nodeCount)
+                    << " time " << ms
+                    << " pv " << getPV(pos, 20)
                     << std::endl;
     }
     return bestMove;

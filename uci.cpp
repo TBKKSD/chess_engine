@@ -78,7 +78,7 @@ void handlePosition(Position &pos, std::istringstream &ss) {
 }
 
 void handleGo(Position &pos, std::istringstream &ss) {
-    int depth = 6;
+    int depth = 64;
     int wtime = 0, btime = 0, movetime = 0;
     std::string token;
 
