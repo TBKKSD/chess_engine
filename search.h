@@ -31,7 +31,7 @@ extern U64 history[1024];
 extern int historyCount ;
 bool isRepetition(const Position &pos);
 
-int  search(Position &pos, int depth, int alpha, int beta, int ply);
+int  search(Position &pos, int depth, int alpha, int beta, int ply, bool allowNullMove = true);
 int  quiescence(Position &pos, int alpha, int beta);
 void orderMoves(const Position &pos, MoveList &list, Move ttMove = 0, int ply = -1);
 Move searchPosition(Position &pos, int maxDepth, int timeLimitMs = 0);

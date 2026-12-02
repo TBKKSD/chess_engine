@@ -60,6 +60,9 @@ bool inCheck(const Position &pos);
 void doMove(Position &pos, Move move, Undo &undo);
 void undoMove(Position &pos, Move move, const Undo &undo);
 
+void doNullMove(Position &pos, Undo &undo);
+void undoNullMove(Position &pos, const Undo &undo);
+
 extern U64 pieceKeys[12][64];
 extern U64 sideKey;
 extern U64 castleKeys[16];

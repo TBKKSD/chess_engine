@@ -305,6 +305,27 @@ void undoMove(Position &pos, Move move, const Undo &undo) {
     pos.whiteToMove = !pos.whiteToMove;
 }
 
+void doNullMove(Position &pos, Undo &undo) {
+    undo.epSquare = pos.epSquare;
+    undo.halfmoveClock = pos.halfmoveClock;
+    undo.key = pos.key;
+
+    if(pos.epSquare != -1) { 
+        pos.key ^= epKeys[pos.epSquare % 8];
+        pos.epSquare = -1;
+    }
+    pos.key ^= sideKey;
+    pos.whiteToMove = !pos.whiteToMove;
+    pos.halfmoveClock = 0;
+}
+
+void undoNullMove(Position &pos, const Undo &undo) {
+    pos.whiteToMove = !pos.whiteToMove;
+    pos.epSquare = undo.epSquare;
+    pos.halfmoveClock = undo.halfmoveClock;
+    pos.key = undo.key;
+}
+
 U64 computeKey(const Position &pos) {
     U64 key = 0;
     for (int p=0; p<12; p++){

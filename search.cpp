@@ -45,13 +45,18 @@ static std::string getPV(Position pos, int maxLen) {
     return pv;
 }
 
+static bool hasNonPawnMaterial(const Position &pos) {
+    int base = pos.whiteToMove ? WN : BN;
+    return pos.pieces[base] | pos.pieces[base + 1] | pos.pieces[base + 2] | pos.pieces[base + 3] ; 
+}
+
 U64 history[1024]; int historyCount = 0;
 
 int toTT(int score, int ply) {
     return score > MATE_SCORE - 1000 ? score + ply : score < -MATE_SCORE + 1000 ? score - ply : score;
 }
 
-int search(Position &pos, int  depth, int alpha, int beta, int ply) {
+int search(Position &pos, int  depth, int alpha, int beta, int ply, bool allowNullMove) {
     if (stopSearch) return 0;
     if ((++nodeCount & 2047) == 0 && timeUp()) { stopSearch = true; return 0; }
 
@@ -74,10 +79,29 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply) {
     }
     if (depth == 0) return quiescence(pos, alpha, beta);
 
+    bool check = inCheck(pos);
+    bool pvNode = (beta - alpha > 1);
+
+    if(allowNullMove && !check && depth >= 3 && !pvNode && ply > 0 && hasNonPawnMaterial(pos))  {
+        int R = depth > 6 ? 3 : 2;
+        Undo undo;
+        history[historyCount++] = pos.key;
+        doNullMove(pos, undo);
+        int score = -search(pos, std::max(0, depth - 1 - R), -beta, -beta + 1, ply + 1, false);
+        undoNullMove(pos, undo);
+        historyCount--;
+
+        if (stopSearch) return 0;
+        if (score >= beta) {
+            if (score >=  MATE_SCORE - 1000) score = beta; 
+            return beta;
+        }
+    }
+
     MoveList list;
     genLegalMoves(pos, list);
     if (list.count == 0)
-        return inCheck(pos) ? -MATE_SCORE + ply : 0;
+        return check ? -MATE_SCORE + ply : 0;
 
     orderMoves(pos, list, ttMove, ply);
 
