@@ -86,7 +86,13 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply) {
         Undo undo;
         history[historyCount++] = pos.key;
         doMove(pos, list.moves[i],undo);
-        int score = -search(pos, depth - 1, -beta, -alpha, ply + 1);
+        int score ;
+        if (i == 0) score = -search(pos, depth - 1, -beta, -alpha, ply + 1);
+        else {
+            score = -search(pos, depth - 1, -alpha - 1, -alpha, ply + 1);
+            if (score > alpha && score < beta)
+                score = -search(pos, depth - 1, -beta, -alpha, ply + 1);
+        }
         undoMove(pos,list.moves[i],undo);
         historyCount--;
 
@@ -195,7 +201,15 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
             Undo undo;
             history[historyCount++] = pos.key;
             doMove(pos, list.moves[i], undo);
-            int score = -search(pos, depth - 1, -beta, -alpha, 1);
+            int score;
+            if (i == 0) {
+                score = -search(pos, depth - 1, -beta, -alpha, 1);
+            } else {
+                score = -search(pos, depth - 1, -alpha - 1, -alpha, 1);
+                if (score > alpha) {
+                    score = -search(pos, depth - 1, -beta, -alpha, 1);
+                }
+            }
             undoMove(pos, list.moves[i],undo);
             historyCount--;
             if (score > alpha) { alpha = score; iterBest = list.moves[i]; }
