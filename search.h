@@ -11,6 +11,12 @@
 
 constexpr int MATE_SCORE = 30000;
 constexpr int INF        = 31000;
+constexpr int MAX_PLY     = 128;
+
+static inline bool isQuietMove(Move m) {
+    int f = flagsMove(m);
+    return !(f & CAPTURE) && f < PROMO_N;
+}
 
 constexpr int MVV_LVA[6][6] = {
     {105,104,103,102,101,100},
@@ -27,5 +33,5 @@ bool isRepetition(const Position &pos);
 
 int  search(Position &pos, int depth, int alpha, int beta, int ply);
 int  quiescence(Position &pos, int alpha, int beta);
-void orderMoves(const Position &pos, MoveList &list, Move ttMove = 0);
+void orderMoves(const Position &pos, MoveList &list, Move ttMove = 0, int ply = -1);
 Move searchPosition(Position &pos, int maxDepth, int timeLimitMs = 0);

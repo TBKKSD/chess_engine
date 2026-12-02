@@ -1,3 +1,4 @@
+#include <cstring>
 #include "search.h"
 #include <chrono>
 using Clock = std::chrono::steady_clock;
@@ -6,6 +7,8 @@ static Clock::time_point searchStart;
 static int      searchTimeLimit; // ms
 static bool     stopSearch;
 static uint64_t nodeCount;
+static Move killers[MAX_PLY][2] ;
+static int historyTable[12][64] ; // [piece][to] 
 
 static inline bool timeUp() {
     if (searchTimeLimit <= 0) return false;
@@ -76,7 +79,7 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply) {
     if (list.count == 0)
         return inCheck(pos) ? -MATE_SCORE + ply : 0;
 
-    orderMoves(pos, list, ttMove);
+    orderMoves(pos, list, ttMove, ply);
 
     Move bestMove = 0;
     for (int i = 0; i < list.count; i++) {
@@ -89,6 +92,17 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply) {
 
         if (stopSearch) return 0;
         if (score >= beta)  {
+            Move m = list.moves[i];
+            if (isQuietMove(m)) {
+                if(killers[ply][0] != m){
+                    killers[ply][1] = killers[ply][0];
+                    killers[ply][0] = m;
+                }
+                int piece = pieceAt(pos, fromMove(m));
+                historyTable[piece][toMove(m)] += depth * depth;
+                if ( historyTable[piece][toMove(m)] > 700000)
+                    for (auto &row : historyTable) for (int &v : row) v/= 2;
+            }
             ttStore(pos.key, depth, toTT(score, ply), TT_LOWER, list.moves[i]);
             return beta;
         }
@@ -128,18 +142,27 @@ int quiescence(Position &pos, int alpha, int beta) {
     return alpha;
 }
 
-void orderMoves(const Position &pos, MoveList &list, Move ttMove) {
+void orderMoves(const Position &pos, MoveList &list, Move ttMove, int ply) {
     int scores[256];
     for (int i = 0; i < list.count; ++i) {
         Move m = list.moves[i];
         int victim = pieceAt(pos, toMove(m));
         int attacker = pieceAt(pos, fromMove(m));
         scores[i] = (victim != NO_PIECE)
-            ? MVV_LVA[victim % 6][attacker % 6] + 10000
+            ? MVV_LVA[victim % 6][attacker % 6] + 1000000
             : 0;
         if (flagsMove(m) == EP_CAPTURE)
-            scores[i] = MVV_LVA[0][0] + 10000;
-        if (m == ttMove) scores[i] += 1000000; // TT move gets highest priority
+            scores[i] = MVV_LVA[0][0] + 1000000;
+        if (flagsMove(m) >= PROMO_N) scores[i] = 1000000 + MVV_LVA[(flagsMove(m) & 3) + 1][attacker % 6];
+        if (m == ttMove) scores[i] += 10000000; // TT move gets highest priority
+        if (isQuietMove(m) && ply >= 0) {
+            if (killers[ply][0] == m) scores[i] += 900000;
+            else if (killers[ply][1] == m) scores[i] += 800000;
+            else {
+                int piece = pieceAt(pos, fromMove(m));
+                scores[i] += historyTable[piece][toMove(m)];
+            }
+        }
     }
     // insertion sort
     for (int i = 1; i < list.count; ++i) {
@@ -155,6 +178,8 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
     searchStart = Clock::now() ;
     stopSearch = false ;
     nodeCount = 0 ;
+    std::memset(killers, 0, sizeof(killers));
+    std::memset(historyTable, 0, sizeof(historyTable));
     searchTimeLimit = timeLimitMs;
 
     Move bestMove = 0;
@@ -164,7 +189,7 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
         MoveList list;
         genLegalMoves(pos, list);
         if (list.count == 0) break; // no legal moves, game over
-        orderMoves(pos, list, bestMove);
+        orderMoves(pos, list, bestMove, 0);
 
         for (int i = 0; i < list.count; ++i) {
             Undo undo;
