@@ -60,6 +60,48 @@ static bool hasNonPawnMaterial(const Position &pos) {
     return pos.pieces[base] | pos.pieces[base + 1] | pos.pieces[base + 2] | pos.pieces[base + 3] ; 
 }
 
+static int rootSearch(Position &pos, int depth, int alpha, int beta, Move prevBest, Move &best) {
+    MoveList list;
+    genLegalMoves(pos, list);
+    orderMoves(pos, list, prevBest, 0);
+
+    bool check = inCheck(pos);
+    bool pvNode = (beta - alpha > 1);
+
+    for (int i=0;i<list.count;i++) {
+        Undo undo;
+        history[historyCount++] = pos.key;
+        doMove(pos, list.moves[i],undo);
+        int score ;
+        if (i == 0) score = -search(pos, depth - 1, -beta, -alpha, 1);
+        else {
+            int R = 0;
+            if (depth >= 3 && !check && i >= 3 && isQuietMove(list.moves[i]) && !inCheck(pos)) {
+                R = lmrTable[std::min(depth, 63)][std::min(i, 255)];
+                if (pvNode) R--; 
+                R = std::max(0, std::min(R, depth - 2));
+            }
+
+            score = -search(pos, depth - 1 - R, -alpha - 1, -alpha, 1);
+            if( R > 0 && score > alpha) {
+                score = -search(pos, depth -1, -alpha - 1, -alpha, 1);
+            }
+            if (score > alpha && score < beta)
+                score = -search(pos, depth - 1, -beta, -alpha, 1);
+        }
+        undoMove(pos,list.moves[i],undo);
+        historyCount--;
+
+        if (stopSearch) return 0;
+        if (score > alpha) {
+            alpha = score;
+            best = list.moves[i];
+            if (alpha >= beta) return beta;
+        }
+    }
+    return alpha;
+}
+
 U64 history[1024]; int historyCount = 0;
 
 int toTT(int score, int ply) {
@@ -71,6 +113,10 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply, bool allowNu
     if ((++nodeCount & 2047) == 0 && timeUp()) { stopSearch = true; return 0; }
 
     if (ply > 0 && (pos.halfmoveClock >= 100 || isRepetition(pos))) return 0; // draw by 50-move rule or repetition
+    if (ply >= MAX_PLY) return evaluate(pos); // reached maximum ply
+
+    bool check = inCheck(pos);
+    if(check) depth++; // extend search depth if in check
 
     int alphaOrig = alpha;
     Move ttMove = 0;
@@ -89,7 +135,6 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply, bool allowNu
     }
     if (depth == 0) return quiescence(pos, alpha, beta);
 
-    bool check = inCheck(pos);
     bool pvNode = (beta - alpha > 1);
 
     if(allowNullMove && !check && depth >= 3 && !pvNode && ply > 0 && hasNonPawnMaterial(pos))  {
@@ -238,38 +283,42 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
     }
 
     Move bestMove = 0;
+    int prevScore = 0;
     for (int depth = 1; depth <= maxDepth; ++depth) {
-        int iterBest = 0;
-        int alpha = -INF, beta = INF;
-        MoveList list;
-        genLegalMoves(pos, list);
-        if (list.count == 0) break; // no legal moves, game over
-        orderMoves(pos, list, bestMove, 0);
+        MoveList rootMoves;
+        genLegalMoves(pos, rootMoves);
+        if (rootMoves.count == 0) break; // no legal moves, game over
 
-        for (int i = 0; i < list.count; ++i) {
-            Undo undo;
-            history[historyCount++] = pos.key;
-            doMove(pos, list.moves[i], undo);
-            int score;
-            if (i == 0) {
-                score = -search(pos, depth - 1, -beta, -alpha, 1);
-            } else {
-                score = -search(pos, depth - 1, -alpha - 1, -alpha, 1);
-                if (score > alpha) {
-                    score = -search(pos, depth - 1, -beta, -alpha, 1);
-                }
-            }
-            undoMove(pos, list.moves[i],undo);
-            historyCount--;
-            if (score > alpha) { alpha = score; iterBest = list.moves[i]; }
+        int delta = 25;
+        int alpha = -INF, beta = INF;
+        if (depth >= 4) {
+            alpha = std::max(-INF, prevScore - delta);
+            beta = std::min(INF, prevScore + delta);
         }
+
+        int score;
+        Move iterBest = 0;
+        while (true) {
+            Move found = 0;
+            score = rootSearch(pos, depth, alpha, beta, iterBest ? iterBest : bestMove, found);
+            if (stopSearch) break;
+            if (found) iterBest = found;
+
+            if (score <= alpha) alpha = std::max(-INF, alpha - delta);
+            else if (score >= beta) beta = std::min(INF, beta + delta);
+            else break; // score is within [alpha, beta], no need to search again
+            delta *= 2; // increase delta for next iteration
+        }
+        
         if (stopSearch) break;
-        bestMove = iterBest;
-        ttStore(pos.key, depth, alpha, TT_EXACT, bestMove);
+
+        prevScore = score;
+        if (iterBest) bestMove = iterBest;
+        ttStore(pos.key, depth, score, TT_EXACT, bestMove);
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       Clock::now() - searchStart).count();
         std::cout << "info depth " << depth
-                    << " score " << scoreToUci(alpha)
+                    << " score " << scoreToUci(score)
                     << " nodes " << nodeCount
                     << " nps " << (ms > 0? nodeCount * 1000 / ms : nodeCount)
                     << " time " << ms

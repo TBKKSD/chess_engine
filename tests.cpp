@@ -490,6 +490,7 @@ void testEvalPhase() {
 // negamax เปล่าๆ ไม่มีการตัดกิ่งเลย ใช้เป็นคำตอบอ้างอิง
 // ใบสุดท้ายเรียก quiescence เหมือน search() จะได้เทียบกันได้ตรงๆ
 int plainNegamax(Position &pos, int depth, int ply) {
+    if (inCheck(pos)) depth++;   // check extension ต้องตรงกับ search()
     if (depth == 0) return quiescence(pos, -INF, INF);
 
     MoveList list;
