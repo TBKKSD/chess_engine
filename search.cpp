@@ -7,7 +7,7 @@ using Clock = std::chrono::steady_clock;
 static Clock::time_point searchStart;
 static int      searchTimeLimit; // ms
 static bool     stopSearch;
-static uint64_t nodeCount;
+uint64_t nodeCount;
 static Move killers[MAX_PLY][2] ;
 static int historyTable[12][64] ; // [piece][to] 
 static int lmrTable[64][256] ; // [depth][moveIndex]

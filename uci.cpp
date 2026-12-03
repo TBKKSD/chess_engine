@@ -1,4 +1,5 @@
 #include "uci.h"
+#include <chrono>
 
 Move stringToMove(Position &pos, const std::string &str) {
     MoveList list;
@@ -37,11 +38,39 @@ void uciLoop() {
         else if (token == "go") {
             handleGo(pos, ss);
         }
+        else if (token == "bench") {
+            std::string fen[5] = {
+                START_FEN,
+                Kiwi_FEN,
+                pos3_FEN,
+                QGD_FEN,
+                midgame_FEN
+            };
+            int depth = 9;
+            U64 total = 0;
+            auto totalms = 0;
+            for (int i=0;i<5;i++) {
+                Position pos;
+                parseFEN(pos, fen[i]);
+                ttClear();
+                historyCount = 0;
+                auto start = std::chrono::steady_clock::now();
+                searchPosition(pos, depth);
+                U64 nodes = nodeCount;
+                total += nodes;
+                auto end = std::chrono::steady_clock::now();
+                auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+                totalms += ms;
+                std::cout << "fen " << fen[i] << "\n";
+                std::cout << "bench: nodes " << nodes << " time " << ms << " ms nps " << (ms > 0 ? nodes * 1000 / ms : nodes) << std::endl;
+            }
+            std::cout << "bench: total nodes " << total << " time " << totalms << " ms nps " << (totalms > 0 ? total * 1000 / totalms : total) << std::endl;
+        }
         else if (token == "quit") {
             break;
         }
         else {
-            std::cerr << "unknown command :" << token << "\n" ;
+            std::cerr << "unknown command :" << token << std::endl; ;
         }
     }
 }

@@ -27,6 +27,7 @@ constexpr int MVV_LVA[6][6] = {
     {0,0,0,0,0,0}
 };
 
+extern uint64_t nodeCount;
 extern U64 history[1024];
 extern int historyCount ;
 bool isRepetition(const Position &pos);
