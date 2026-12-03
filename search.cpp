@@ -1,4 +1,5 @@
 #include <cstring>
+#include <cmath>
 #include "search.h"
 #include <chrono>
 using Clock = std::chrono::steady_clock;
@@ -9,12 +10,21 @@ static bool     stopSearch;
 static uint64_t nodeCount;
 static Move killers[MAX_PLY][2] ;
 static int historyTable[12][64] ; // [piece][to] 
+static int lmrTable[64][256] ; // [depth][moveIndex]
 
 static inline bool timeUp() {
     if (searchTimeLimit <= 0) return false;
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                   Clock::now() - searchStart).count();
     return ms >= searchTimeLimit;
+}
+
+static void initLMR() {
+    for (int d=1; d<64; d++) {
+        for (int m = 1;m < 256; m++) {
+            lmrTable[d][m] = (int)(0.75 + std::log(d) * std::log(m) / 2.25);
+        }
+    }
 }
 
 static std::string scoreToUci(int score) {
@@ -113,7 +123,17 @@ int search(Position &pos, int  depth, int alpha, int beta, int ply, bool allowNu
         int score ;
         if (i == 0) score = -search(pos, depth - 1, -beta, -alpha, ply + 1);
         else {
-            score = -search(pos, depth - 1, -alpha - 1, -alpha, ply + 1);
+            int R = 0;
+            if (depth >= 3 && !check && i >= 3 && isQuietMove(list.moves[i]) && !inCheck(pos)) {
+                R = lmrTable[std::min(depth, 63)][std::min(i, 255)];
+                if (pvNode) R--; 
+                R = std::max(0, std::min(R, depth - 2));
+            }
+
+            score = -search(pos, depth - 1 - R, -alpha - 1, -alpha, ply + 1);
+            if( R > 0 && score > alpha) {
+                score = -search(pos, depth -1, -alpha - 1, -alpha, ply +1);
+            }
             if (score > alpha && score < beta)
                 score = -search(pos, depth - 1, -beta, -alpha, ply + 1);
         }
@@ -211,6 +231,11 @@ Move searchPosition(Position &pos, int maxDepth, int timeLimitMs) {
     std::memset(killers, 0, sizeof(killers));
     std::memset(historyTable, 0, sizeof(historyTable));
     searchTimeLimit = timeLimitMs;
+    static bool lmrInit = false;
+    if (!lmrInit) {
+        initLMR();
+        lmrInit = true;
+    }
 
     Move bestMove = 0;
     for (int depth = 1; depth <= maxDepth; ++depth) {
