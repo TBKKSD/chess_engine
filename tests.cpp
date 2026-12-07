@@ -13,6 +13,7 @@
 #include <sstream>
 #include <vector>
 #include <chrono>
+#include <random>
 
 
 void assertBoardConsistent(const Position &pos) {
@@ -202,6 +203,68 @@ void testRookBishopQueenAttacks() {
     // เรือ d1: ขึ้น 3 (d2-d4, ติดเรือตัวเองที่ d5) + ซ้าย 2 (c1,b1 ติดคิงตัวเองที่ a1) + ขวา 4 (e1-h1 กินคิงดำได้) = 9
     assert(countSliding("8/8/8/3R4/8/8/8/K2R3k w - - 0 1") == 13 + 9);
     std::cout << "rook, bishop, queen attacks OK\n";
+}
+
+// magic bitboards ต้องให้ผลเหมือน slidingAttacks ตัวเก่า (slow*) ทุกช่อง ทุกรูปแบบหมากขวาง
+void testMagicBitboards() {
+    // 1. ขนาด mask — ช่องที่ "มีผล" ไม่นับช่องขอบ
+    assert(popcount(ROOK_MASK[A1]) == 12);   // a2-a7 + b1-g1
+    assert(popcount(ROOK_MASK[D4]) == 10);   // d2,d3,d5-d7 + b4,c4,e4-g4
+    assert(popcount(ROOK_MASK[H8]) == 12);
+    assert(popcount(BISHOP_MASK[A1]) == 6);  // b2-g7
+    assert(popcount(BISHOP_MASK[D4]) == 9);
+    assert(popcount(BISHOP_MASK[B2]) == 5);  // c3-g7 (a1, a3, c1 เป็นขอบ)
+    for (int sq = 0; sq < 64; ++sq) {
+        // mask ต้องไม่มีช่องตัวเอง และต้องอยู่ในเส้นทางเดินบนกระดานว่างเสมอ
+        assert(!getBit(ROOK_MASK[sq], sq) && !getBit(BISHOP_MASK[sq], sq));
+        assert((ROOK_MASK[sq] & ~slowRookAttacks(sq, 0)) == 0);
+        assert((BISHOP_MASK[sq] & ~slowBishopAttacks(sq, 0)) == 0);
+        assert(ROOK_SHIFT[sq] == 64 - popcount(ROOK_MASK[sq]));
+        assert(BISHOP_SHIFT[sq] == 64 - popcount(BISHOP_MASK[sq]));
+    }
+
+    // 2. ขนาดตารางรวม ค่ามาตรฐานของ magic bitboards: เรือ 102400, บิชอป 5248
+    long rookEntries = 0, bishopEntries = 0;
+    for (int sq = 0; sq < 64; ++sq) {
+        rookEntries   += 1L << popcount(ROOK_MASK[sq]);
+        bishopEntries += 1L << popcount(BISHOP_MASK[sq]);
+    }
+    assert(rookEntries == 102400);
+    assert(bishopEntries == 5248);
+
+    // 3. ทุก subset ของ mask (ทุกรูปแบบที่ตารางต้องรองรับ) ต้องตรงกับตัวอ้างอิงเป๊ะ
+    for (int sq = 0; sq < 64; ++sq) {
+        U64 sub = 0;
+        do {
+            if (getRookAttacks(sq, sub) != slowRookAttacks(sq, sub)) {
+                std::cerr << "  rook magic ผิด sq=" << sq << " occ=" << sub << std::endl;
+                assert(false);
+            }
+            sub = (sub - ROOK_MASK[sq]) & ROOK_MASK[sq];
+        } while (sub);
+
+        sub = 0;
+        do {
+            if (getBishopAttacks(sq, sub) != slowBishopAttacks(sq, sub)) {
+                std::cerr << "  bishop magic ผิด sq=" << sq << " occ=" << sub << std::endl;
+                assert(false);
+            }
+            sub = (sub - BISHOP_MASK[sq]) & BISHOP_MASK[sq];
+        } while (sub);
+    }
+
+    // 4. occupancy สุ่มทั้งกระดาน (มีบิตนอก mask ด้วย) — จับกรณีลืม occ & MASK
+    std::mt19937_64 rng(12345);
+    for (int n = 0; n < 2000; ++n) {
+        U64 occ = (n % 2) ? (rng() & rng()) : (rng() & rng() & rng());  // หนาแน่นปานกลาง / เบาบาง
+        for (int sq = 0; sq < 64; ++sq) {
+            assert(getRookAttacks(sq, occ)   == slowRookAttacks(sq, occ));
+            assert(getBishopAttacks(sq, occ) == slowBishopAttacks(sq, occ));
+            assert(getQueenAttacks(sq, occ)  == (slowRookAttacks(sq, occ) | slowBishopAttacks(sq, occ)));
+        }
+    }
+
+    std::cout << "magic bitboards OK\n";
 }
 
 // รวม pseudo-legal ทุกชนิดไว้ที่เดียว (ชั่วคราวสำหรับเทส — ของจริงควรอยู่ใน movegen.cpp)
@@ -940,6 +1003,7 @@ int main() {
     testPawnMoves();
     testPawnMoveFlags();
     testRookBishopQueenAttacks();
+    testMagicBitboards();
     testIsSquareAttacked();
     testCastling();
     testCaptureFlags();

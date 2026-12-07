@@ -92,22 +92,34 @@ void genSlidingMoves(const Position &pos, MoveList &list) {
     U64 blockers = pos.occupied[2];
     U64 notOurs  = ~pos.occupied[us];
 
-    struct { int piece; U64 (*attackFn)(int, U64); } tbl[] = {
-        { white ? WB : BB, getBishopAttacks },
-        { white ? WR : BR, getRookAttacks   },
-        { white ? WQ : BQ, getQueenAttacks  },
-    };
-
-    for (auto &entry : tbl) {
-        U64 bb = pos.pieces[entry.piece];
-        while (bb) {
-            int from = popLsb(bb);
-            U64 targets = entry.attackFn(from, blockers) & notOurs;
-            while (targets) {
-                int to = popLsb(targets);
-                bool isCapture = getBit(pos.occupied[1 - us], to);
-                list.add(makeMove(from, to, isCapture ? CAPTURE : QUIET));
-            }
+    U64 bb = pos.pieces[white ? WB : BB];
+    while (bb) {
+        int from = popLsb(bb);
+        U64 tb = getBishopAttacks(from, blockers) & notOurs;
+        while (tb) {
+            int to = popLsb(tb);
+            bool isCapture = getBit(pos.occupied[1 - us], to);
+            list.add(makeMove(from, to, isCapture ? CAPTURE : QUIET));
+        }
+    }
+    bb = pos.pieces[white ? WR : BR];
+    while (bb) {
+        int from = popLsb(bb);
+        U64 tr = getRookAttacks(from, blockers) & notOurs;
+        while (tr) {
+            int to = popLsb(tr);
+            bool isCapture = getBit(pos.occupied[1 - us], to);
+            list.add(makeMove(from, to, isCapture ? CAPTURE : QUIET));
+        }
+    }
+    bb = pos.pieces[white ? WQ : BQ];
+    while (bb) {
+        int from = popLsb(bb);
+        U64 tq = getQueenAttacks(from, blockers) & notOurs;
+        while (tq) {
+            int to = popLsb(tq);
+            bool isCapture = getBit(pos.occupied[1 - us], to);
+            list.add(makeMove(from, to, isCapture ? CAPTURE : QUIET));
         }
     }
 }

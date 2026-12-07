@@ -1,8 +1,66 @@
+#include <random>
+#include <algorithm>
 #include "attacks.h"
 
 U64 PAWN_ATTACKS[2][64];
 U64 KNIGHT_ATTACKS[64];
 U64 KING_ATTACKS[64];
+U64 ROOK_MASK[64], BISHOP_MASK[64];
+U64 ROOK_MAGIC[64], BISHOP_MAGIC[64];
+int ROOK_SHIFT[64], BISHOP_SHIFT[64];
+U64 ROOK_TABLE[64][4096];
+U64 BISHOP_TABLE[64][512];
+
+static U64 rookMask(int sq){
+    U64 m=0; int r=sq/8, f=sq%8;
+    for(int rr = r+1; rr<=6; rr++) setBit(m, rr*8+f); // up
+    for(int rr = r-1; rr>=1; rr--) setBit(m, rr*8+f); // down
+    for(int ff = f+1; ff<=6; ff++) setBit(m, r*8+ff); // right
+    for(int ff = f-1; ff>=1; ff--) setBit(m, r*8+ff); // left
+    return m;
+}
+
+static U64 bishopMask(int sq){
+    U64 m=0; int r=sq/8, f=sq%8;
+    for(int rr = r+1, ff = f+1; rr<=6 && ff<=6; rr++, ff++) setBit(m, rr*8+ff); // up-right
+    for(int rr = r+1, ff = f-1; rr<=6 && ff>=1; rr++, ff--) setBit(m, rr*8+ff); // up-left
+    for(int rr = r-1, ff = f+1; rr>=1 && ff<=6; rr--, ff++) setBit(m, rr*8+ff); // down-right
+    for(int rr = r-1, ff = f-1; rr>=1 && ff>=1; rr--, ff--) setBit(m, rr*8+ff); // down-left
+    return m;
+}
+
+static U64 findMagic(int sq, U64 mask,  bool rook, U64 *table, std::mt19937_64 &rng) {
+    int bits =popcount(mask), n = 1 << bits;
+    static U64 occ[4096], att[4096], used[4096];
+
+    U64 sub = 0; int i = 0;
+    do {
+        occ[i] = sub;
+        att[i] = rook ? slowRookAttacks(sq, sub) : slowBishopAttacks(sq, sub);
+        i++;
+        sub = (sub - mask) & mask; // next subset
+    } while(sub) ;
+
+    while (true) {
+        U64 magic = rng() & rng() & rng(); // random 64-bit number
+        if (popcount((mask * magic) & 0xFF00000000000000ULL) < 6) continue; // skip if not enough bits in high part
+
+        std::fill(used, used + n, 0);
+        bool ok = true;
+        for (int j = 0; j < n && ok; j++) {
+            int index = (int)((occ[j] * magic) >> (64 - bits));
+            if (used[index] == 0) {
+                used[index] = att[j] ;
+            } else if (used[index] != att[j]) {
+                ok = false;
+            }
+        }
+        if (ok) {
+            std::copy(used, used + n, table);
+            return magic;
+        }
+    }
+}
 
 void initAttacksTables() {
     const int kn_moves[8][2] = {
@@ -62,6 +120,16 @@ void initAttacksTables() {
         PAWN_ATTACKS[0][sq] = white_pawn_attacks;
         PAWN_ATTACKS[1][sq] = black_pawn_attacks;
     }
+
+    std::mt19937_64 rng(728);
+    for (int sq = 0;sq < 64; sq++) {
+        ROOK_MASK[sq] = rookMask(sq);
+        ROOK_SHIFT[sq] = 64 - popcount(ROOK_MASK[sq]);
+        ROOK_MAGIC[sq] = findMagic(sq, ROOK_MASK[sq], true, ROOK_TABLE[sq], rng);
+        BISHOP_MASK[sq] = bishopMask(sq);
+        BISHOP_SHIFT[sq] = 64 - popcount(BISHOP_MASK[sq]);
+        BISHOP_MAGIC[sq] = findMagic(sq, BISHOP_MASK[sq], false, BISHOP_TABLE[sq], rng);
+    }
 }
 
 static const int ROOK_DIR[4][2]   = {{1,0},{-1,0},{0,1},{0,-1}};
@@ -86,6 +154,6 @@ static U64 slidingAttacks(int sq, U64 blockers, const int dir[4][2]) {
     }
     return attacks;
 }
-U64 getRookAttacks(int sq, U64 blockers)   { return slidingAttacks(sq, blockers, ROOK_DIR); }
-U64 getBishopAttacks(int sq, U64 blockers) { return slidingAttacks(sq, blockers, BISHOP_DIR); }
-U64 getQueenAttacks(int sq, U64 blockers)  { return getRookAttacks(sq, blockers) | getBishopAttacks(sq, blockers); }
+U64 slowRookAttacks(int sq, U64 occ)   { return slidingAttacks(sq, occ, ROOK_DIR); }
+U64 slowBishopAttacks(int sq, U64 occ) { return slidingAttacks(sq, occ, BISHOP_DIR); }
+U64 slowQueenAttacks(int sq, U64 occ)  { return slowRookAttacks(sq, occ) | slowBishopAttacks(sq, occ); }
