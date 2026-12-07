@@ -218,7 +218,11 @@ int quiescence(Position &pos, int alpha, int beta) {
     if (standPat > alpha) alpha = standPat;
 
     MoveList list ;
-    genLegalMoves(pos,list);
+    genPawnMoves(pos, list);
+    genKnightMoves(pos, list);
+    genSlidingMoves(pos, list);
+    genKingMoves(pos, list);
+    
     MoveList CaptureList ;
     for (int i = 0; i < list.count; ++i) {
         if (!(flagsMove(list.moves[i]) & CAPTURE)) continue;
@@ -227,10 +231,16 @@ int quiescence(Position &pos, int alpha, int beta) {
     orderMoves(pos, CaptureList);
 
     for (int i = 0; i < CaptureList.count; ++i) {
+        Move m = CaptureList.moves[i];
+        bool white = pos.whiteToMove;
         Undo undo;
-        doMove(pos,CaptureList.moves[i],undo);
+        doMove(pos,m,undo);
+        if (isSquareAttacked(pos, lsb(pos.pieces[white ? WK : BK]), !white)) {
+            undoMove(pos,m,undo);
+            continue; // illegal move, king is in check
+        }
         int score = -quiescence(pos, -beta, -alpha);
-        undoMove(pos,CaptureList.moves[i],undo);
+        undoMove(pos,m,undo);
         if (score >= beta) return beta;
         if (score > alpha) alpha = score;
     }
