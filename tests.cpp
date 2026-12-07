@@ -14,6 +14,16 @@
 #include <vector>
 #include <chrono>
 
+
+void assertBoardConsistent(const Position &pos) {
+    for (int sq = 0; sq < 64; ++sq) {
+        int expect = NO_PIECE;
+        for (int p = 0; p < 12; ++p)
+            if (getBit(pos.pieces[p], sq)) expect = p;
+        assert(pos.board[sq] == expect);
+    }
+}
+
 void testAttackTables() {
     // 1. ผลรวมทั้งกระดาน — ตัวเลขนี้คงที่ พิสูจน์ได้
     int knightTotal = 0, kingTotal = 0;
@@ -287,7 +297,9 @@ void assertRoundTrip(const std::string &fen) {
         Position before = pos;
         Undo undo{};
         doMove(pos, list.moves[i], undo);
+        assertBoardConsistent(pos);
         undoMove(pos, list.moves[i], undo);
+        assertBoardConsistent(pos);
 
         if (!samePosition(before, pos)) {
             std::cerr << "  round-trip FAIL: " << fen << std::endl;
@@ -916,6 +928,7 @@ void testRepetition() {
 
     std::cout << "repetition OK\n";
 }
+
 
 
 int main() {

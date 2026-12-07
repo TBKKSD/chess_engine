@@ -32,6 +32,7 @@ int charToPiece(char c){
 
 void parseFEN(Position &pos, const std::string &fen) {
     pos = Position{};
+    std::fill(pos.board, pos.board + 64, NO_PIECE);
 
     std::istringstream ss(fen);
     std::string board, side, castle, ep;
@@ -47,7 +48,10 @@ void parseFEN(Position &pos, const std::string &fen) {
             file += c - '0';
         } else {
             int p = charToPiece(c);
-            if (p != NO_PIECE) setBit(pos.pieces[p], rank * 8 + file);
+            if (p != NO_PIECE) {
+                setBit(pos.pieces[p], rank * 8 + file);
+                pos.board[rank * 8 + file] = p;
+            }
             file++;
         }
     }
@@ -64,9 +68,9 @@ void parseFEN(Position &pos, const std::string &fen) {
     }
 
     // en passant square
-    if (ep != "-" && ep.size() >= 2)
+    if (ep != "-" && ep.size() >= 2){
         pos.epSquare = (ep[0] - 'a') + (ep[1] - '1') * 8;
-
+    }
     // occupied squares
     for (int p = WP; p <= WK; ++p) pos.occupied[0] |= pos.pieces[p];
     for (int p = BP; p <= BK; ++p) pos.occupied[1] |= pos.pieces[p];
@@ -74,13 +78,6 @@ void parseFEN(Position &pos, const std::string &fen) {
 
     // compute Zobrist key
     pos.key = computeKey(pos);
-}
-
-int pieceAt(const Position &pos, int square) {
-    for (int p = 0; p < 12; ++p) {
-        if (getBit(pos.pieces[p], square)) return p;
-    }
-    return NO_PIECE;
 }
 
 void printBoard(const Position &pos) {
@@ -147,7 +144,6 @@ void doMove(Position &pos, Move move, Undo &undo) {
     undo.key = pos.key; // Save the current key in the undo structure
     int from = fromMove(move), to = toMove(move), flags = flagsMove(move);
     bool white = pos.whiteToMove;
-    int us = white ? 0 : 1, them = us ^ 1;
     pos.key ^= sideKey; // Update key for side to move
 
     int piece = pieceAt(pos, from);
@@ -156,18 +152,14 @@ void doMove(Position &pos, Move move, Undo &undo) {
 
     // Clear Captured Piece
     if (capturedPiece != NO_PIECE) {
-        clearBit(pos.pieces[capturedPiece], to);
-        clearBit(pos.occupied[them], to);
+        removePiece(pos, capturedPiece, to);
         pos.key ^= pieceKeys[capturedPiece][to]; // Update key for captured piece
     }
 
     // Move Piece
-    clearBit(pos.pieces[piece], from);
+    movePiece(pos, piece, from, to);
     pos.key ^= pieceKeys[piece][from]; // Update key for moved piece
-    setBit(pos.pieces[piece], to);
     pos.key ^= pieceKeys[piece][to]; // Update key for moved piece
-    clearBit(pos.occupied[us], from);
-    setBit(pos.occupied[us], to);
     undo.castlingRights = pos.castlingRights;
     undo.epSquare = pos.epSquare;
 
@@ -175,8 +167,7 @@ void doMove(Position &pos, Move move, Undo &undo) {
     if (flags == EP_CAPTURE) {
         int capSquare = white ? to - 8 : to + 8;
         int capPiece = white ? BP : WP;
-        clearBit(pos.pieces[capPiece], capSquare);
-        clearBit(pos.occupied[them], capSquare);
+        removePiece(pos, capPiece, capSquare);
         pos.key ^= pieceKeys[capPiece][capSquare];
         undo.epSquare = pos.epSquare; 
     }
@@ -188,12 +179,10 @@ void doMove(Position &pos, Move move, Undo &undo) {
         undo.castlingRights = pos.castlingRights;
 
         int rookPiece = white ? WR : BR;
-        clearBit(pos.pieces[rookPiece], rookfrom);
+        movePiece(pos, rookPiece, rookfrom, rookto);
         pos.key ^= pieceKeys[rookPiece][rookfrom]; // Update key for rook move
-        setBit(pos.pieces[rookPiece], rookto);
         pos.key ^= pieceKeys[rookPiece][rookto]; // Update key for rook move
-        clearBit(pos.occupied[us], rookfrom);
-        setBit(pos.occupied[us], rookto);
+
     }
     if (flags == QUEEN_CASTLE) {
         int rookfrom = (white ? A1 : A8);
@@ -201,21 +190,22 @@ void doMove(Position &pos, Move move, Undo &undo) {
         undo.castlingRights = pos.castlingRights;
 
         int rookPiece = white ? WR : BR;
-        clearBit(pos.pieces[rookPiece], rookfrom);
+        movePiece(pos, rookPiece, rookfrom, rookto);
         pos.key ^= pieceKeys[rookPiece][rookfrom]; // Update key for rook move
-        setBit(pos.pieces[rookPiece], rookto);
         pos.key ^= pieceKeys[rookPiece][rookto]; // Update key for rook move
-        clearBit(pos.occupied[us], rookfrom);
-        setBit(pos.occupied[us], rookto);
+
     }
 
     // Promotion
     if (flags >= PROMO_N) {
-        int promoted = us * 6 + WN + (flags & 3);
-        clearBit(pos.pieces[piece], to); // Remove pawn
-        setBit(pos.pieces[promoted], to); // Add promoted piece
-        pos.key ^= pieceKeys[piece][to]; // Update key for pawn removal
-        pos.key ^= pieceKeys[promoted][to]; // Update key for promoted piece
+        int promoted = (flags == PROMO_N || flags == PROMO_N_CAP) ? (white ? WN : BN) :
+                       (flags == PROMO_B || flags == PROMO_B_CAP) ? (white ? WB : BB) :
+                       (flags == PROMO_R || flags == PROMO_R_CAP) ? (white ? WR : BR) :
+                       (white ? WQ : BQ);   
+        removePiece(pos, piece, to);
+        addPiece(pos, promoted, to);
+        pos.key ^= pieceKeys[piece][to];
+        pos.key ^= pieceKeys[promoted][to];
     }
 
     //Update castling rights
@@ -243,28 +233,14 @@ void undoMove(Position &pos, Move move, const Undo &undo) {
     pos.key = undo.key; // Restore the Zobrist key from the undo structure
     int from = fromMove(move), to = toMove(move), flags = flagsMove(move);
     bool white = !pos.whiteToMove; 
-    int us = white ? 0 : 1, them = us ^ 1;
 
     int piece = pieceAt(pos, to);
-
-    // Move Piece back
-    clearBit(pos.pieces[piece], to);
-    setBit(pos.pieces[piece], from);
-    clearBit(pos.occupied[us], to);
-    setBit(pos.occupied[us], from);
-
-    // Restore captured piece
-    if (undo.capturedPiece != NO_PIECE) {
-        setBit(pos.pieces[undo.capturedPiece], to);
-        setBit(pos.occupied[them], to);
-    }
 
     // Undo en passant capture
     if (flags == EP_CAPTURE) {
         int capSquare = white ? to - 8 : to + 8;
         int capPiece = white ? BP : WP;
-        setBit(pos.pieces[capPiece], capSquare);
-        setBit(pos.occupied[them], capSquare);
+        addPiece(pos, capPiece, capSquare);
     }
 
     // Undo castling
@@ -273,26 +249,26 @@ void undoMove(Position &pos, Move move, const Undo &undo) {
         int rookto = (white ? F1 : F8);
 
         int rookPiece = white ? WR : BR;
-        clearBit(pos.pieces[rookPiece], rookto);
-        setBit(pos.pieces[rookPiece], rookfrom);
-        clearBit(pos.occupied[us], rookto);
-        setBit(pos.occupied[us], rookfrom);
+        movePiece(pos, rookPiece, rookto, rookfrom);
     } else if (flags == QUEEN_CASTLE) {
         int rookfrom = (white ? A1 : A8);
         int rookto = (white ? D1 : D8);
 
         int rookPiece = white ? WR : BR;
-        clearBit(pos.pieces[rookPiece], rookto);
-        setBit(pos.pieces[rookPiece], rookfrom);
-        clearBit(pos.occupied[us], rookto);
-        setBit(pos.occupied[us], rookfrom);
+        movePiece(pos, rookPiece, rookto, rookfrom);
     }
 
     // Undo promotion
     if (flags >= PROMO_N) {
-        int promoted = us * 6 + WN + (flags & 3);
-        clearBit(pos.pieces[promoted], from);
-        setBit(pos.pieces[white ? WP : BP], from);
+        removePiece(pos, piece, to);
+        addPiece(pos, white ? WP : BP, from);
+    }else{
+        movePiece(pos, piece, to, from);
+    }
+
+    // Restore captured piece
+    if (undo.capturedPiece != NO_PIECE) {
+        addPiece(pos, undo.capturedPiece, to);
     }
 
     // Restore castling rights, en passant square, and halfmove clock
