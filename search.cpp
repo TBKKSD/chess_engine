@@ -27,6 +27,20 @@ static void initLMR() {
     }
 }
 
+static bool seenBefore(U64 key, U64 *seen, int seenCount) {
+    for (int i = 0; i < seenCount; i++) {
+        if (seen[i] == key) return true;
+    }
+    return false;
+}
+
+static bool inGameHistory(U64 key) {
+    for (int i = historyCount - 1; i >= 0; i--) {
+        if (history[i] == key) return true;
+    }
+    return false;
+}
+
 static std::string scoreToUci(int score) {
     if (score > MATE_SCORE - 1000) return "mate " + std::to_string((MATE_SCORE - score + 1) / 2);
     if (score < -MATE_SCORE + 1000) return "mate " + std::to_string(-(MATE_SCORE + score) / 2);
@@ -35,6 +49,9 @@ static std::string scoreToUci(int score) {
 
 static std::string getPV(Position pos, int maxLen) {
     std::string pv;
+    U64 seen[64];
+    int seenCount = 0;
+
     for (int i = 0;i < maxLen; i++) {
         TTEntry entry;
         if (!ttProbe(pos.key, entry) || entry.bestMove == 0) break;
@@ -49,8 +66,13 @@ static std::string getPV(Position pos, int maxLen) {
         }
         if (!legal) break;
         pv += moveToString(entry.bestMove) + " ";
+        seen[seenCount++] = pos.key;
         Undo undo;
         doMove(pos, entry.bestMove, undo);
+
+        if (pos.halfmoveClock >= 100) break; // draw by 50-move rule
+        if (seenBefore(pos.key, seen, seenCount)) break; // seen in pv
+        if (inGameHistory(pos.key)) break; // seen in game history
     }
     return pv;
 }
